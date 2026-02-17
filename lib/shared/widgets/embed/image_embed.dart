@@ -15,10 +15,18 @@ class ImageEmbed extends StatelessWidget {
   Widget build(BuildContext context) {
     if (images.isEmpty) return const SizedBox.shrink();
 
+    // For single images, use the API-provided aspect ratio so the full
+    // image is visible without cropping.
+    final singleRatio = images.length == 1
+        ? (images[0].aspectRatio != null
+            ? images[0].aspectRatio!.width / images[0].aspectRatio!.height
+            : 16 / 9)
+        : 1.0;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(AlfTokens.radiusSm),
       child: AspectRatio(
-        aspectRatio: images.length == 1 ? 16 / 9 : 1,
+        aspectRatio: images.length == 1 ? singleRatio : 1,
         child: switch (images.length) {
           1 => _image(context, images[0], 0),
           2 => Row(

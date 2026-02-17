@@ -110,8 +110,6 @@ class _QuotePostCard extends StatelessWidget {
                   text: text,
                   facets: facets,
                   style: AlfTypography.textSm.copyWith(color: palette.text),
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             // Embeds (images, video, external link)

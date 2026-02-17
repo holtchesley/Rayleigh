@@ -16,6 +16,7 @@ import 'package:rayleigh/shared/widgets/embed/video_embed.dart';
 import 'package:rayleigh/shared/widgets/rich_text_renderer.dart';
 import 'package:rayleigh/shared/widgets/time_elapsed.dart';
 import 'package:rayleigh/shared/widgets/in_app_browser.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../compose/compose_screen.dart';
 import '../../hashtag/hashtag_feed_screen.dart';
@@ -140,6 +141,7 @@ class ThreadItemAnchorWidget extends ConsumerWidget {
                           .copyWith(color: palette.text),
                       onMentionTap: (did) => _navigateToProfile(context, did),
                       onLinkTap: (uri) => openLink(context, uri),
+                      onLinkLongPress: (uri) => Share.share(uri),
                       onTagTap: (tag) => _navigateToHashtag(context, tag),
                     ),
                   ),
@@ -396,11 +398,10 @@ class ThreadItemPostWidget extends ConsumerWidget {
                           facets: parseFacetsFromRecord(post.record),
                           style: AlfTypography.postText
                               .copyWith(color: palette.text),
-                          maxLines: 8,
-                          overflow: TextOverflow.ellipsis,
                           onMentionTap: (did) =>
                               _navigateToProfile(context, did),
                           onLinkTap: (uri) => openLink(context, uri),
+                          onLinkLongPress: (uri) => Share.share(uri),
                           onTagTap: (tag) =>
                               _navigateToHashtag(context, tag),
                         ),
@@ -583,11 +584,10 @@ class ThreadItemTreePostWidget extends ConsumerWidget {
                           facets: parseFacetsFromRecord(post.record),
                           style: AlfTypography.textSm
                               .copyWith(color: palette.text),
-                          maxLines: 6,
-                          overflow: TextOverflow.ellipsis,
                           onMentionTap: (did) =>
                               _navigateToProfile(context, did),
                           onLinkTap: (uri) => openLink(context, uri),
+                          onLinkLongPress: (uri) => Share.share(uri),
                           onTagTap: (tag) =>
                               _navigateToHashtag(context, tag),
                         ),

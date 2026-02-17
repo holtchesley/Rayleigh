@@ -80,12 +80,18 @@ class TimelineState {
     this.rawPosts = const [],
     this.cursor,
     this.isLoadingMore = false,
+    this.centerIndex = 0,
   });
 
   final List<FeedSlice> slices;
   final List<FeedViewPost> rawPosts;
   final String? cursor;
   final bool isLoadingMore;
+
+  /// Index into [slices] where the "center" begins. Slices before this
+  /// index were prepended by [refreshAndPrepend] and live at negative
+  /// scroll offsets in a [CustomScrollView] with a center key.
+  final int centerIndex;
 
   bool get canLoadMore => cursor != null;
 }
@@ -151,6 +157,7 @@ class TimelineNotifier extends AsyncNotifier<TimelineState> {
       slices: [...newSlices, ...current.slices],
       rawPosts: allPosts,
       cursor: current.cursor,
+      centerIndex: current.centerIndex + newSlices.length,
     ));
 
     return newSlices.length;
@@ -165,6 +172,7 @@ class TimelineNotifier extends AsyncNotifier<TimelineState> {
       rawPosts: current.rawPosts,
       cursor: current.cursor,
       isLoadingMore: true,
+      centerIndex: current.centerIndex,
     ));
 
     try {
@@ -178,6 +186,7 @@ class TimelineNotifier extends AsyncNotifier<TimelineState> {
         slices: [...current.slices, ...buildFeedSlices(newFeed)],
         rawPosts: [...current.rawPosts, ...newFeed],
         cursor: response.data.cursor,
+        centerIndex: current.centerIndex,
       ));
     } catch (e, st) {
       state = AsyncError(e, st);

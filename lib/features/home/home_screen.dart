@@ -22,10 +22,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scrollController = ScrollController();
 
-  /// URI of the post that should remain at the top after a refresh.
-  String? _anchorUri;
-  final _anchorKey = GlobalKey();
-
   @override
   void initState() {
     super.initState();
@@ -37,51 +33,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _scrollController.position.maxScrollExtent - 200) {
       ref.read(timelineProvider.notifier).loadMore();
     }
-  }
-
-  Future<void> _onRefresh() async {
-    final currentSlices = ref.read(timelineProvider).value?.slices;
-    final firstUri =
-        currentSlices?.firstOrNull?.feedViewPost.post.uri.toString();
-
-    final prepended =
-        await ref.read(timelineProvider.notifier).refreshAndPrepend();
-
-    if (prepended > 0 && firstUri != null && mounted) {
-      // Tag the old first post so the builder gives it _anchorKey.
-      setState(() => _anchorUri = firstUri);
-
-      // Frame 1: rebuild happens, _anchorKey is assigned to the widget.
-      // But the item might be off-screen if many posts were prepended,
-      // so first do a rough jump to get it into the viewport.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_scrollController.hasClients || !mounted) return;
-
-        // If the anchor item is already built, scroll directly to it.
-        final ctx = _anchorKey.currentContext;
-        if (ctx != null) {
-          Scrollable.ensureVisible(ctx, alignment: 0.0);
-          _clearAnchor();
-          return;
-        }
-
-        // Otherwise, do an estimated jump to bring it into the viewport,
-        // then fine-tune in the next frame.
-        _scrollController.jumpTo(prepended * 200.0);
-
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final ctx2 = _anchorKey.currentContext;
-          if (ctx2 != null) {
-            Scrollable.ensureVisible(ctx2, alignment: 0.0);
-          }
-          _clearAnchor();
-        });
-      });
-    }
-  }
-
-  void _clearAnchor() {
-    if (mounted) setState(() => _anchorUri = null);
   }
 
   @override
@@ -127,88 +78,120 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
           ),
         ),
-        data: (timeline) => RefreshIndicator(
-          onRefresh: () => _onRefresh(),
-          child: ListView.builder(
-            controller: _scrollController,
-            itemCount: timeline.slices.length + (timeline.isLoadingMore ? 1 : 0),
-            itemBuilder: (context, index) {
-              if (index == timeline.slices.length) {
-                return const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
+        data: (timeline) {
+          const centerKey = ValueKey('feed-center');
+          final centerIndex = timeline.centerIndex;
+          final centerCount = timeline.slices.length - centerIndex;
 
-              final slice = timeline.slices[index];
-              final feedViewPost = slice.feedViewPost;
-              final mainPost = feedViewPost.post;
-              final isAnchor = _anchorUri != null &&
-                  mainPost.uri.toString() == _anchorUri;
-              final hasParents = slice.posts.length > 1;
-
-              return Column(
-                key: isAnchor
-                    ? _anchorKey
-                    : ValueKey(mainPost.uri.toString()),
-                children: [
-                  // Parent context posts (all except the last item).
-                  for (var i = 0; i < slice.posts.length - 1; i++) ...[
-                    // Incomplete thread gap indicator.
-                    if (i == 1 && slice.isIncompleteThread)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AlfTokens.spaceLg,
-                        ),
-                        child: Row(
-                          children: [
-                            const SizedBox(width: 14), // align with reply line
-                            Container(
-                              width: 2,
-                              height: 16,
-                              color: AppPaletteProvider.of(context).replyLine,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ParentContextPost(
-                      post: slice.posts[i],
-                      showTopLine: i > 0,
-                      onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => PostThreadScreen(
-                            uri: slice.posts[i].uri,
-                          ),
-                        ));
-                      },
-                    ),
-                  ],
-                  // Main post.
-                  PostFeedItem(
-                    feedViewPost: feedViewPost,
-                    hideReplyIndicator: hasParents,
-                    showParentReplyLine: hasParents,
-                    onTapPost: () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) =>
-                            PostThreadScreen(uri: mainPost.uri),
-                      ));
-                    },
-                    onTapAuthor: () {
-                      Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) =>
-                            ProfileScreen(actor: mainPost.author.did),
-                      ));
-                    },
-                  ),
-                ],
-              );
+          return RefreshIndicator(
+            onRefresh: () async {
+              await ref.read(timelineProvider.notifier).refreshAndPrepend();
             },
-          ),
-        ),
+            child: CustomScrollView(
+              center: centerKey,
+              controller: _scrollController,
+              slivers: [
+                // Prepended items (above center, visible by scrolling up).
+                // Laid out from center upward: index 0 is closest to center
+                // (oldest new item), index N-1 is farthest (newest item).
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final sliceIndex = centerIndex - 1 - index;
+                      return _buildSliceWidget(
+                          context, timeline.slices[sliceIndex]);
+                    },
+                    childCount: centerIndex,
+                  ),
+                ),
+                // Main feed (at and below scroll offset 0).
+                SliverList(
+                  key: centerKey,
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final sliceIndex = centerIndex + index;
+                      if (sliceIndex >= timeline.slices.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      return _buildSliceWidget(
+                          context, timeline.slices[sliceIndex]);
+                    },
+                    childCount:
+                        centerCount + (timeline.isLoadingMore ? 1 : 0),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       )),
         ],
       ),
+    );
+  }
+
+  Widget _buildSliceWidget(BuildContext context, FeedSlice slice) {
+    final feedViewPost = slice.feedViewPost;
+    final mainPost = feedViewPost.post;
+    final hasParents = slice.posts.length > 1;
+
+    return Column(
+      key: ValueKey(mainPost.uri.toString()),
+      children: [
+        // Parent context posts (all except the last item).
+        for (var i = 0; i < slice.posts.length - 1; i++) ...[
+          // Incomplete thread gap indicator.
+          if (i == 1 && slice.isIncompleteThread)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AlfTokens.spaceLg,
+              ),
+              child: Row(
+                children: [
+                  // Center within the 42px avatar column.
+                  const SizedBox(width: 20),
+                  Container(
+                    width: 2,
+                    height: 16,
+                    color: AppPaletteProvider.of(context).replyLine,
+                  ),
+                ],
+              ),
+            ),
+          ParentContextPost(
+            post: slice.posts[i],
+            showTopLine: i > 0,
+            onTap: () {
+              Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => PostThreadScreen(
+                  uri: slice.posts[i].uri,
+                ),
+              ));
+            },
+          ),
+        ],
+        // Main post.
+        PostFeedItem(
+          feedViewPost: feedViewPost,
+          hideReplyIndicator: hasParents,
+          showParentReplyLine: hasParents,
+          onTapPost: () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) =>
+                  PostThreadScreen(uri: mainPost.uri),
+            ));
+          },
+          onTapAuthor: () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) =>
+                  ProfileScreen(actor: mainPost.author.did),
+            ));
+          },
+        ),
+      ],
     );
   }
 }

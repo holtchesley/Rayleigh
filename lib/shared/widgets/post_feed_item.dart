@@ -26,6 +26,7 @@ import 'package:rayleigh/shared/widgets/time_elapsed.dart';
 import 'package:rayleigh/shared/widgets/live_status_badge.dart';
 import 'package:rayleigh/shared/widgets/verification_badge.dart';
 import 'package:rayleigh/shared/widgets/in_app_browser.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../features/compose/compose_screen.dart';
 import '../../features/hashtag/hashtag_feed_screen.dart';
@@ -110,6 +111,7 @@ class PostFeedItem extends ConsumerWidget {
                 builder: (_) => ProfileScreen(actor: did),
               )),
               onLinkTap: (uri) => openLink(context, uri),
+              onLinkLongPress: (uri) => Share.share(uri),
               onTagTap: (tag) =>
                   Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => HashtagFeedScreen(tag: tag),
@@ -474,35 +476,39 @@ class ParentContextPost extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Avatar + reply lines
-              Column(
-                children: [
-                  if (showTopLine)
-                    Container(
-                      width: 2,
-                      height: AlfTokens.spaceSm,
-                      color: palette.replyLine,
+              // Avatar + reply lines — fixed 42px wide to align with
+              // the main post's 21-radius avatar column.
+              SizedBox(
+                width: 42,
+                child: Column(
+                  children: [
+                    if (showTopLine)
+                      Container(
+                        width: 2,
+                        height: AlfTokens.spaceSm,
+                        color: palette.replyLine,
+                      ),
+                    GestureDetector(
+                      onTap: onTap,
+                      child: CircleAvatar(
+                        radius: 16,
+                        backgroundImage: author.avatar != null
+                            ? CachedNetworkImageProvider(author.avatar!)
+                            : null,
+                        child: author.avatar == null
+                            ? const Icon(Icons.person, size: 16)
+                            : null,
+                      ),
                     ),
-                  GestureDetector(
-                    onTap: onTap,
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundImage: author.avatar != null
-                          ? CachedNetworkImageProvider(author.avatar!)
-                          : null,
-                      child: author.avatar == null
-                          ? const Icon(Icons.person, size: 16)
-                          : null,
+                    // Reply line below connecting to next post
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        color: palette.replyLine,
+                      ),
                     ),
-                  ),
-                  // Reply line below connecting to next post
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: palette.replyLine,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(width: AlfTokens.spaceSm),
               // Post content
@@ -552,8 +558,6 @@ class ParentContextPost extends StatelessWidget {
                             text,
                             style: AlfTypography.textSm
                                 .copyWith(color: palette.text),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                     ],

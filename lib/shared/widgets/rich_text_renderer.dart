@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:bluesky/app_bsky_richtext_facet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:rayleigh/core/theme/alf_theme.dart';
 
 /// Callback signature for facet taps.
@@ -14,7 +15,10 @@ typedef OnFacetTagTap = void Function(String tag);
 ///
 /// Facets use UTF-8 byte ranges, so this widget converts between byte offsets
 /// and Dart string (UTF-16) indices before building [TextSpan] children.
-class RichTextRenderer extends StatelessWidget {
+///
+/// Supports [onLinkLongPress] to detect long-press gestures on link facets
+/// (e.g. to show a share sheet).
+class RichTextRenderer extends StatefulWidget {
   const RichTextRenderer({
     super.key,
     required this.text,
@@ -24,6 +28,7 @@ class RichTextRenderer extends StatelessWidget {
     this.overflow = TextOverflow.clip,
     this.onMentionTap,
     this.onLinkTap,
+    this.onLinkLongPress,
     this.onTagTap,
   });
 
@@ -34,33 +39,70 @@ class RichTextRenderer extends StatelessWidget {
   final TextOverflow overflow;
   final OnFacetMentionTap? onMentionTap;
   final OnFacetLinkTap? onLinkTap;
+  final OnFacetLinkTap? onLinkLongPress;
   final OnFacetTagTap? onTagTap;
 
   @override
-  Widget build(BuildContext context) {
-    if (text.isEmpty) return const SizedBox.shrink();
+  State<RichTextRenderer> createState() => _RichTextRendererState();
+}
 
+class _RichTextRendererState extends State<RichTextRenderer> {
+  final _textKey = GlobalKey();
+  List<_LinkRange> _linkRanges = [];
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.text.isEmpty) return const SizedBox.shrink();
+
+    _linkRanges = [];
     final spans = _buildSpans(context);
-    return Text.rich(
+
+    Widget child = Text.rich(
       TextSpan(children: spans),
-      maxLines: maxLines,
-      overflow: overflow,
+      key: _textKey,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
     );
+
+    if (widget.onLinkLongPress != null && _linkRanges.isNotEmpty) {
+      child = GestureDetector(
+        onLongPressStart: _handleLongPress,
+        child: child,
+      );
+    }
+
+    return child;
+  }
+
+  void _handleLongPress(LongPressStartDetails details) {
+    final renderObj = _textKey.currentContext?.findRenderObject();
+    if (renderObj is! RenderParagraph) return;
+
+    final localPos = renderObj.globalToLocal(details.globalPosition);
+    final textPos = renderObj.getPositionForOffset(localPos);
+    final charOffset = textPos.offset;
+
+    for (final range in _linkRanges) {
+      if (charOffset >= range.start && charOffset < range.end) {
+        widget.onLinkLongPress!(range.uri);
+        return;
+      }
+    }
   }
 
   List<InlineSpan> _buildSpans(BuildContext context) {
     final palette = AppPaletteProvider.of(context);
 
-    if (facets == null || facets!.isEmpty) {
-      return [TextSpan(text: text, style: style)];
+    if (widget.facets == null || widget.facets!.isEmpty) {
+      return [TextSpan(text: widget.text, style: widget.style)];
     }
 
     // Convert UTF-8 byte ranges to Dart string character ranges.
-    final utf8Bytes = utf8.encode(text);
-    final byteToChar = _buildByteToCharMap(text, utf8Bytes);
+    final utf8Bytes = utf8.encode(widget.text);
+    final byteToChar = _buildByteToCharMap(widget.text, utf8Bytes);
 
     // Sort facets by start position.
-    final sorted = List<RichtextFacet>.from(facets!)
+    final sorted = List<RichtextFacet>.from(widget.facets!)
       ..sort((a, b) => a.index.byteStart.compareTo(b.index.byteStart));
 
     final spans = <InlineSpan>[];
@@ -71,29 +113,32 @@ class RichTextRenderer extends StatelessWidget {
       final charEnd = byteToChar[facet.index.byteEnd];
 
       if (charStart == null || charEnd == null) continue;
-      if (charStart > text.length || charEnd > text.length) continue;
+      if (charStart > widget.text.length || charEnd > widget.text.length) {
+        continue;
+      }
       if (charStart < currentChar) continue; // overlapping facet
 
       // Add plain text before this facet.
       if (charStart > currentChar) {
         spans.add(TextSpan(
-          text: text.substring(currentChar, charStart),
-          style: style,
+          text: widget.text.substring(currentChar, charStart),
+          style: widget.style,
         ));
       }
 
       // Determine the facet's action and style.
       final feature = facet.features.first;
-      final facetText = text.substring(charStart, charEnd);
-      final linkStyle = style.copyWith(color: palette.link);
+      final facetText = widget.text.substring(charStart, charEnd);
+      final linkStyle = widget.style.copyWith(color: palette.link);
 
       if (feature.isRichtextFacetMention) {
         final did = feature.richtextFacetMention!.did;
         spans.add(TextSpan(
           text: facetText,
           style: linkStyle,
-          recognizer: onMentionTap != null
-              ? (TapGestureRecognizer()..onTap = () => onMentionTap!(did))
+          recognizer: widget.onMentionTap != null
+              ? (TapGestureRecognizer()
+                ..onTap = () => widget.onMentionTap!(did))
               : null,
         ));
       } else if (feature.isRichtextFacetLink) {
@@ -101,32 +146,36 @@ class RichTextRenderer extends StatelessWidget {
         spans.add(TextSpan(
           text: facetText,
           style: linkStyle,
-          recognizer: onLinkTap != null
-              ? (TapGestureRecognizer()..onTap = () => onLinkTap!(uri))
+          recognizer: widget.onLinkTap != null
+              ? (TapGestureRecognizer()
+                ..onTap = () => widget.onLinkTap!(uri))
               : null,
         ));
+        // Track char range for long-press hit-testing.
+        _linkRanges.add(_LinkRange(charStart, charEnd, uri));
       } else if (feature.isRichtextFacetTag) {
         final tag = feature.richtextFacetTag!.tag;
         spans.add(TextSpan(
           text: facetText,
           style: linkStyle,
-          recognizer: onTagTap != null
-              ? (TapGestureRecognizer()..onTap = () => onTagTap!(tag))
+          recognizer: widget.onTagTap != null
+              ? (TapGestureRecognizer()
+                ..onTap = () => widget.onTagTap!(tag))
               : null,
         ));
       } else {
         // Unknown facet type — render as plain text.
-        spans.add(TextSpan(text: facetText, style: style));
+        spans.add(TextSpan(text: facetText, style: widget.style));
       }
 
       currentChar = charEnd;
     }
 
     // Add remaining text after last facet.
-    if (currentChar < text.length) {
+    if (currentChar < widget.text.length) {
       spans.add(TextSpan(
-        text: text.substring(currentChar),
-        style: style,
+        text: widget.text.substring(currentChar),
+        style: widget.style,
       ));
     }
 
@@ -152,6 +201,13 @@ class RichTextRenderer extends StatelessWidget {
 
     return map;
   }
+}
+
+class _LinkRange {
+  const _LinkRange(this.start, this.end, this.uri);
+  final int start;
+  final int end;
+  final String uri;
 }
 
 /// Extracts facets from a raw post record map.
